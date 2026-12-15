@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DHIYAFARIS</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none; /* Prevent zoom/scroll on mobile */
+        }
+
+        /* The 3D Background Text */
+        #bg-text-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            perspective: 1000px;
+            z-index: -1;
+            pointer-events: none;
+        }
+
+        .dhiya-text {
+            font-size: 12vw;
+            font-weight: 900;
+            color: #222;
+            transform: rotateX(10deg) rotateY(-10deg);
+            text-transform: uppercase;
+            text-align: center;
+            text-shadow: 
+                1px 1px 0 #333,
+                2px 2px 0 #333,
+                3px 3px 0 #333,
+                4px 4px 0 #333,
+                5px 5px 0 #333,
+                6px 6px 0 #333,
+                10px 10px 20px rgba(0,0,0,0.5);
+            animation: floatText 5s ease-in-out infinite;
+        }
+
+        @keyframes floatText {
+            0%, 100% { transform: rotateX(10deg) rotateY(-10deg) translateY(0); }
+            50% { transform: rotateX(15deg) rotateY(-5deg) translateY(-20px); }
+        }
+
+        /* UI Elements */
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            z-index: 10;
+        }
+
+        .score-box {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #444;
+            margin-bottom: 10px;
+        }
+
+        h1 { margin: 0; font-size: 1.2rem; color: #00d2ff; }
+        p { margin: 5px 0 0 0; font-size: 1.5rem; font-weight: bold; }
+
+        /* Game Over Modal */
+        #game-over {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            text-align: center;
+            border: 2px solid #00d2ff;
+            border-radius: 10px;
+            z-index: 20;
+            color: white;
+        }
+        
+        button {
+            background: #00d2ff;
+            border: none;
+            padding: 10px 20px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 15px;
+            border-radius: 5px;
+        }
+
+        /* Mobile Controls */
+        #mobile-controls {
+            position: absolute;
+            bottom: 30px;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            z-index: 10;
+        }
+
+        .control-btn {
+            width: 65px;
+            height: 65px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 28px;
+            color: white;
+            user-select: none;
+            touch-action: manipulation;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .control-btn:active { 
+            background: rgba(0, 210, 255, 0.5); 
+            transform: scale(0.95);
+        }
+        
+        @media (min-width: 1024px) {
+            #mobile-controls { opacity: 0.3; }
+            #mobile-controls:hover { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="bg-text-container">
+        <div class="dhiya-text">DHIYA<br>FARIS</div>
+    </div>
+
+    <div id="ui-layer">
+        <div class="score-box">
+            <h1>SCORE</h1>
+            <p id="score">0</p>
+        </div>
+        <div style="font-size: 0.8rem; opacity: 0.7; margin-top:5px;">
+            Desktop: Arrows<br>
+            Mobile: Buttons
+        </div>
+    </div>
+
+    <div id="game-over">
+        <h2 style="margin-top:0">GAME OVER</h2>
+        <p>Final Score: <span id="final-score">0</span></p>
+        <button onclick="resetGame()">PLAY AGAIN</button>
+    </div>
+
+    <div id="mobile-controls">
+        <div class="control-btn" id="btn-left">←</div>
+        <div class="control-btn" id="btn-rotate">↻</div>
+        <div class="control-btn" id="btn-down">↓</div>
+        <div class="control-btn" id="btn-right">→</div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // --- 1. Three.js Setup ---
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x111111, 0.02);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setClearColor(0x000000, 0); 
+        document.body.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(10, 20, 10);
+        scene.add(dirLight);
+
+        // --- 2. Game Logic Variables ---
+        const ROWS = 20;
+        const COLS = 10;
+        const grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+        
+        let score = 0;
+        let gameOver = false;
+        let lastTime = 0;
+        let dropCounter = 0;
+        let dropInterval = 1000;
+
+        const boardGroup = new THREE.Group();
+        scene.add(boardGroup);
+
+        const frameGeo = new THREE.BoxGeometry(COLS, ROWS, 1);
+        const frameEdges = new THREE.EdgesGeometry(frameGeo);
+        const frameMat = new THREE.LineBasicMaterial({ color: 0x444444 });
+        const frame = new THREE.LineSegments(frameEdges, frameMat);
+        frame.position.set(COLS/2 - 0.5, ROWS/2 - 0.5, 0);
+        scene.add(frame);
+
+        camera.position.set(5, 10, 22);
+        camera.lookAt(5, 8, 0);
+
+        // --- 3. Tetris Pieces ---
+        const SHAPES = [
+            [[1, 1, 1, 1]], // I
+            [[1, 1], [1, 1]], // O
+            [[0, 1, 0], [1, 1, 1]], // T
+            [[1, 0, 0], [1, 1, 1]], // L
+            [[0, 0, 1], [1, 1, 1]], // J
+            [[0, 1, 1], [1, 1, 0]], // S
+            [[1, 1, 0], [0, 1, 1]]  // Z
+        ];
+        
+        const COLORS = [
+            0x00ffff, 0xffff00, 0xaa00ff, 0xff7f00, 
+            0x0000ff, 0x00ff00, 0xff0000
+        ];
+
+        let player = {
+            pos: { x: 0, y: 0 },
+            matrix: null,
+            color: null
+        };
+
+        // --- 4. Helper Functions ---
+        
+        const boxGeometry = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+        function createBlockMesh(color, x, y) {
+            const material = new THREE.MeshStandardMaterial({ 
+                color: color, 
+                roughness: 0.3, 
+                metalness: 0.1 
+            });
+            const mesh = new THREE.Mesh(boxGeometry, material);
+            mesh.position.set(x, y, 0);
+            return mesh;
+        }
+
+        let activeMeshes = []; 
+        
+        function renderBoard() {
+            activeMeshes.forEach(m => boardGroup.remove(m));
+            activeMeshes = [];
+
+            // Static Grid
+            for(let y = 0; y < ROWS; y++) {
+                for(let x = 0; x < COLS; x++) {
+                    if(grid[y][x] !== 0) {
+                        const mesh = createBlockMesh(grid[y][x], x, (ROWS - 1) - y);
+                        boardGroup.add(mesh);
+                        activeMeshes.push(mesh);
+                    }
+                }
+            }
+
+            // Active Player
+            if (player.matrix) {
+                player.matrix.forEach((row, y) => {
+                    row.forEach((value, x) => {
+                        if (value !== 0) {
+                            const visualX = player.pos.x + x;
+                            const visualY = (ROWS - 1) - (player.pos.y + y);
+                            const mesh = createBlockMesh(player.color, visualX, visualY);
+                            boardGroup.add(mesh);
+                            activeMeshes.push(mesh);
+                        }
+                    });
+                });
+            }
+        }
+
+        // --- 5. Game Mechanics ---
+
+        function collide(arena, player) {
+            const m = player.matrix;
+            const o = player.pos;
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 &&
+                       (arena[y + o.y] && arena[y + o.y][x + o.x]) !== 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function merge(arena, player) {
+            player.matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        if(arena[y + player.pos.y]) {
+                            arena[y + player.pos.y][x + player.pos.x] = player.color;
+                        }
+                    }
+                });
+            });
+        }
+
+        // FIXED ROTATION FUNCTION
+        function rotate(matrix) {
+            const yLength = matrix.length;
+            const xLength = matrix[0].length;
+            const newMatrix = [];
+
+            // Create new array with swapped dimensions (x becomes y)
+            for(let x = 0; x < xLength; x++) {
+                newMatrix.push(new Array(yLength).fill(0));
+            }
+
+            for (let y = 0; y < yLength; y++) {
+                for (let x = 0; x < xLength; x++) {
+                    // Standard rotation logic for non-square matrices
+                    newMatrix[x][yLength - 1 - y] = matrix[y][x];
+                }
+            }
+            return newMatrix;
+        }
+
+        function playerReset() {
+            const typeId = Math.floor(Math.random() * SHAPES.length);
+            player.matrix = SHAPES[typeId];
+            player.color = COLORS[typeId];
+            player.pos.y = 0;
+            player.pos.x = (Math.floor(COLS / 2)) - (Math.floor(player.matrix[0].length / 2));
+            
+            if (collide(grid, player)) {
+                gameOver = true;
+                document.getElementById('game-over').style.display = 'block';
+                document.getElementById('final-score').innerText = score;
+            }
+        }
+
+        function arenaSweep() {
+            let rowCount = 1;
+            outer: for (let y = grid.length -1; y > 0; --y) {
+                for (let x = 0; x < grid[y].length; ++x) {
+                    if (grid[y][x] === 0) {
+                        continue outer;
+                    }
+                }
+                const row = grid.splice(y, 1)[0].fill(0);
+                grid.unshift(row);
+                ++y;
+                score += rowCount * 10;
+                rowCount *= 2;
+                dropInterval = Math.max(100, 1000 - (score * 2)); 
+            }
+            document.getElementById('score').innerText = score;
+        }
+
+        function playerDrop() {
+            player.pos.y++;
+            if (collide(grid, player)) {
+                player.pos.y--;
+                merge(grid, player);
+                playerReset();
+                arenaSweep();
+            }
+            dropCounter = 0;
+            renderBoard(); 
+        }
+
+        function playerMove(offset) {
+            player.pos.x += offset;
+            if (collide(grid, player)) {
+                player.pos.x -= offset;
+            }
+            renderBoard();
+        }
+
+        function playerRotate() {
+            const pos = player.pos.x;
+            let offset = 1;
+            const originalMatrix = player.matrix;
+            
+            player.matrix = rotate(player.matrix);
+            
+            // Wall kick logic: try moving left/right if rotation hits a wall
+            while (collide(grid, player)) {
+                player.pos.x += offset;
+                offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > player.matrix[0].length + 1) { // Limit attempts
+                    player.matrix = originalMatrix; // Rotate back if failed
+                    player.pos.x = pos;
+                    return;
+                }
+            }
+            renderBoard();
+        }
+
+        // --- 6. Input Handling ---
+
+        document.addEventListener('keydown', event => {
+            if(gameOver) return;
+            if (event.keyCode === 37) playerMove(-1); // Left
+            else if (event.keyCode === 39) playerMove(1); // Right
+            else if (event.keyCode === 40) playerDrop(); // Down
+            else if (event.keyCode === 38 || event.keyCode === 32) playerRotate(); // Up or Space
+        });
+
+        // Robust Button Handler
+        function setupBtn(id, action) {
+            const btn = document.getElementById(id);
+            const handler = (e) => {
+                e.preventDefault(); // Stop double firing
+                e.stopPropagation();
+                if(!gameOver) action();
+            };
+            // Use pointerdown for fastest response on both mobile and desktop
+            btn.addEventListener('pointerdown', handler);
+        }
+
+        setupBtn('btn-left', () => playerMove(-1));
+        setupBtn('btn-right', () => playerMove(1));
+        setupBtn('btn-down', () => playerDrop());
+        setupBtn('btn-rotate', () => playerRotate());
+
+        // --- 7. Main Loop ---
+        
+        function resetGame() {
+            grid.forEach(row => row.fill(0));
+            score = 0;
+            dropInterval = 1000;
+            gameOver = false;
+            document.getElementById('score').innerText = '0';
+            document.getElementById('game-over').style.display = 'none';
+            playerReset();
+        }
+
+        function update(time = 0) {
+            const deltaTime = time - lastTime;
+            lastTime = time;
+
+            if (!gameOver) {
+                dropCounter += deltaTime;
+                if (dropCounter > dropInterval) {
+                    playerDrop();
+                }
+            }
+            
+            // Subtle camera movement
+            camera.position.x = 5 + Math.sin(time * 0.0005) * 1;
+
+            renderer.render(scene, camera);
+            requestAnimationFrame(update);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Init
+        playerReset();
+        update();
+        renderBoard();
+
+    </script>
+</body>
+</html>
